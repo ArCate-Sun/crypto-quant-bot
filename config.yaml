@@ -1,0 +1,53 @@
+# 币安API配置
+exchange:
+  api_key: "n9nV1fKZaFLActaFZRpRFyiq03zIvhx1en81GIijfCE0z6kyC1Yh4yhMX5u6QIcm"
+  api_secret: "YI7QRvm183ReXM4cME0Jdp5WE9W0UAgw8vHxBTalmk3RAmvrlG1RApyvtDmcSLEq"
+  testnet: true  # true=测试网, false=主网
+#  api_key: "b4PnoTvzuiHU5pB42DfWFJ8J2EtN8SVAuVH3GDNj5AJXuqpwk8EqhXnk4lP8zZF1"
+#  api_secret: "xS7qRLD4fKj69ZvvyYiMrQM2FxaptwrmrZbunPSs24OrmlQeLyfXUBjNTlQDpHss"
+#  testnet: false  # true=测试网, false=主网
+
+  proxies:
+    http: "http://127.0.0.1:7897"
+    https: "http://127.0.0.1:7897"
+
+# 交易配置
+trading:
+  symbols:
+#    - BTCUSDT
+    - ETHUSDT
+  timeframe: "4h"
+  leverage: 5
+
+# 当前使用的策略
+# 双均线交叉	ma_cross	趋势跟踪	短期均线上穿/下穿长期均线 → 买卖
+# RSI+布林带	rsi_bollinger	均值回归	价格跌到超卖区+触布林下轨 → 买
+# MACD组合	macd_combo	趋势跟踪	MACD金叉+RSI+EMA200多条件过滤
+# 动量轮动	momentum	动量	哪个币最近涨最猛就买哪个
+# 网格交易	grid	做市	在价格区间里挂一堆买卖单赚差价
+strategy:
+  name: "ma_cross"
+  params:
+    fast_period: 7
+    slow_period: 25
+
+#strategy:
+#  name: "grid"
+#  params:
+#    upper_price: 4000    # 网格上限
+#    lower_price: 2000    # 网格下限
+#    grids: 10            # 10格
+#    quantity_per_grid: 0.001  # 每格0.001 ETH
+
+# 风控配置
+risk:
+  max_position_pct: 0.3
+  max_drawdown_pct: 0.1
+  stop_loss_atr_multiplier: 2.0
+  max_daily_loss_pct: 0.05
+  max_leverage: 10
+
+# 日志
+logging:
+  level: "INFO"
+  file: "logs/trading.log"
