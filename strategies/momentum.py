@@ -31,9 +31,14 @@ class MomentumStrategy(BaseStrategy):
         result["momentum"] = result["close"].pct_change(lookback)
 
         result["signal"] = 0
+        # 只设置买入信号
         result.loc[result["momentum"] > 0, "signal"] = 1
-        result.loc[result["momentum"] < -0.05, "signal"] = -1  # 动量极差则平仓
 
+        # 持续买入
+        result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
+
+        # 平仓只在持仓时
+        result.loc[(result["signal"] == 1) & (result["momentum"] < -0.05), "signal"] = -1
         result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
         return result
 

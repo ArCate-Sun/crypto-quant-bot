@@ -51,11 +51,11 @@ class RSIBollingerStrategy(BaseStrategy):
         buy_cond = (result["rsi"] < oversold) & (result["close"] <= result["bb_lower"])
         result.loc[buy_cond, "signal"] = 1
 
-        # 平仓：RSI超买 + 价格在布林上轨附近（高于上轨）
-        sell_cond = (result["rsi"] > overbought) & (result["close"] >= result["bb_upper"])
-        result.loc[sell_cond, "signal"] = -1
+        result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
 
-        # 信号持续
+        # 平仓：RSI超买 + 价格在布林上轨附近（只在持仓时）
+        sell_cond = (result["rsi"] > overbought) & (result["close"] >= result["bb_upper"])
+        result.loc[(result["signal"] == 1) & sell_cond, "signal"] = -1
         result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
 
         return result

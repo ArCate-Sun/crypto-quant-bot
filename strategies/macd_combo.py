@@ -73,16 +73,21 @@ class MACDComboStrategy(BaseStrategy):
         )
         result.loc[buy_cond, "signal"] = 1
 
-        # 平仓：MACD死叉 或 RSI过热 或 跌破趋势线
+        # 信号持续（先ffill买入信号）
+        result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
+
+        # 平仓：只在持有多头时，MACD死叉 或 RSI过热 或 跌破趋势线
         sell_cond = (
-            (result["macd_cross"] == -1) |
-            (result["rsi"] > self.params["rsi_overbought"]) |
-            (result["close"] < result["ema_trend"])
+            (result["signal"] == 1) &
+            (
+                (result["macd_cross"] == -1) |
+                (result["rsi"] > self.params["rsi_overbought"]) |
+                (result["close"] < result["ema_trend"])
+            )
         )
-        # 只在持有多头时才发出平仓信号
         result.loc[sell_cond, "signal"] = -1
 
-        # 信号持续
+        # 信号持续（含平仓）
         result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
 
         return result

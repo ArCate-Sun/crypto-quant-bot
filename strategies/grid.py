@@ -89,10 +89,10 @@ class GridStrategy(BaseStrategy):
             prev_price = result["close"].iloc[i - 1]
             prev_signal = result["signal"].iloc[i - 1]
 
-            # 价格从下穿过网格线 → 做多
+            # 价格从下穿过网格线 → 做多（只在未持仓时）
             if prev_signal != 1 and price < mid_price:
                 result.iloc[i, result.columns.get_loc("signal")] = 1
-            # 价格从上穿过网格线 → 平仓
+            # 价格从上穿过网格线 → 平仓（只在持仓时）
             elif prev_signal == 1 and price > mid_price:
                 result.iloc[i, result.columns.get_loc("signal")] = -1
 
@@ -134,7 +134,7 @@ class GridStrategy(BaseStrategy):
         logger.info(f"生成 {len(orders)} 个初始买单")
         return orders
 
-    def on_order_filled(self, filled_order: Dict, current_price: float) -> Optional[Dict]:
+    def on_order_filled(self, filled_order: Dict, current_price: float = 0) -> Optional[Dict]:
         """订单成交后的处理 — 生成反向订单
 
         Args:

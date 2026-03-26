@@ -14,7 +14,18 @@ from strategies.rsi_bollinger import RSIBollingerStrategy
 from strategies.macd_combo import MACDComboStrategy
 from strategies.momentum import MomentumStrategy
 from strategies.grid import GridStrategy
-from strategies.smart_grid import SmartGridStrategy
+from strategies.supertrend import SuperTrendStrategy
+from strategies.donchian import DonchianStrategy
+from strategies.ichimoku import IchimokuStrategy
+from strategies.bollinger_reversion import BollingerReversionStrategy
+from strategies.triple_ema import TripleEMAStrategy
+from strategies.parabolic_sar import ParabolicSARStrategy
+from strategies.stoch_rsi import StochRSIStrategy
+from strategies.keltner_channel import KeltnerChannelStrategy
+from strategies.vwap import VWAPStrategy
+from strategies.elder_ray import ElderRayStrategy
+from strategies.dual_thrust import DualThrustStrategy
+from strategies.volume_breakout import VolumeBreakoutStrategy
 from risk.manager import RiskManager
 from backtest.engine import BacktestEngine
 from data.fetcher import DataFetcher
@@ -26,7 +37,18 @@ STRATEGIES = {
     "macd_combo": MACDComboStrategy,
     "momentum": MomentumStrategy,
     "grid": GridStrategy,
-    "smart_grid": SmartGridStrategy,
+    "supertrend": SuperTrendStrategy,
+    "donchian": DonchianStrategy,
+    "ichimoku": IchimokuStrategy,
+    "bollinger_reversion": BollingerReversionStrategy,
+    "triple_ema": TripleEMAStrategy,
+    "parabolic_sar": ParabolicSARStrategy,
+    "stoch_rsi": StochRSIStrategy,
+    "keltner_channel": KeltnerChannelStrategy,
+    "vwap": VWAPStrategy,
+    "elder_ray": ElderRayStrategy,
+    "dual_thrust": DualThrustStrategy,
+    "volume_breakout": VolumeBreakoutStrategy,
 }
 
 
@@ -124,14 +146,10 @@ def run(ctx: click.Context, strategy: Optional[str], config: str) -> None:
 def _run_grid(cfg: dict, is_testnet: bool, exchange_cfg: dict,
               strat_params: dict, risk_params: dict, symbols: list,
               leverage: int, risk_mgr: RiskManager) -> None:
-    """网格/智能网格策略专用运行模式（同步）"""
+    """网格策略专用运行模式（同步）"""
     from exchange import BinanceExchange
     from strategies.grid import GridStrategy
-    from strategies.smart_grid import SmartGridStrategy
-
-    strategy_name = cfg.get("strategy", {}).get("name", "grid")
-    is_smart = strategy_name == "smart_grid"
-    strategy = SmartGridStrategy(strat_params) if is_smart else GridStrategy(strat_params)
+    strategy = GridStrategy(strat_params)
     exchange = BinanceExchange(
         api_key=exchange_cfg.get("api_key", ""),
         api_secret=exchange_cfg.get("api_secret", ""),
@@ -163,22 +181,11 @@ def _run_grid(cfg: dict, is_testnet: bool, exchange_cfg: dict,
             current_price = float(ticker["last"])
             logger.info(f"当前价格: {current_price}")
 
-            # 趋势判断（智能网格）
-            trend = "sideways"
-            if is_smart:
-                ohlcv = exchange.fetch_ohlcv(sym, "1h", limit=50)
-                if ohlcv:
-                    import pandas as pd
-                    df = pd.DataFrame(ohlcv, columns=["timestamp", "open", "high", "low", "close", "volume"])
-                    trend = strategy.detect_trend(df)
-                    logger.info(f"趋势判断: {trend}")
-                strategy.current_trend = trend
-
             # 设置网格
-            grid_prices = strategy.setup_grid(current_price, trend)
+            grid_prices = strategy.setup_grid(current_price)
 
             # 生成初始挂单
-            orders_to_place = strategy.generate_orders(current_price, trend)
+            orders_to_place = strategy.generate_initial_orders(current_price)
 
             # 撤掉该币种所有未成交的挂单（避免重复）
             try:
@@ -212,88 +219,13 @@ def _run_grid(cfg: dict, is_testnet: bool, exchange_cfg: dict,
 
             click.echo(f"✅ 网格初始化完成: {sym} | 挂单数: {len(placed_orders)}")
             check_interval = strategy.params.get("check_interval", 30)
-            click.echo(f"🔄 {'智能' if is_smart else ''}网格运行中 (每{check_interval}秒检查, Ctrl+C 退出)...")
+            click.echo(f"🔄 网格运行中 (每{check_interval}秒检查, Ctrl+C 退出)...")
 
             # 主循环：监控成交
             while True:
                 try:
                     import time
                     time.sleep(check_interval)
-
-                    # 智能网格：定期重新判断趋势
-                    trend_changed = False
-                    if is_smart:
-                        try:
-                            ohlcv = exchange.fetch_ohlcv(sym, "1h", limit=50)
-                            if ohlcv:
-                                import pandas as pd
-                                df = pd.DataFrame(ohlcv, columns=["timestamp", "open", "high", "low", "close", "volume"])
-                                new_trend = strategy.detect_trend(df)
-                                trend_changed = strategy.should_adjust_grid(strategy.current_trend, new_trend)
-
-                                if trend_changed:
-                                    old_trend = strategy.current_trend
-                                    strategy.current_trend = new_trend
-                                    logger.info(f"趋势变化: {old_trend} → {new_trend}")
-
-                                    # 趋势变化 → 重建网格
-                                    logger.info("重建网格...")
-                                    for oid in list(strategy.active_orders.keys()):
-                                        try:
-                                            exchange.cancel_order(oid, sym)
-                                        except Exception:
-                                            pass
-                                    strategy.active_orders.clear()
-
-                                    ticker = exchange.fetch_ticker(sym)
-                                    current_price = float(ticker["last"])
-                                    new_orders = strategy.generate_orders(current_price, new_trend)
-                                    for oi in new_orders:
-                                        try:
-                                            order = exchange.create_order(
-                                                symbol=sym, order_type="limit",
-                                                side=oi["side"], amount=oi["amount"],
-                                                price=oi["price"], params={"reduceOnly": oi.get("reduceOnly", False)}
-                                            )
-                                            strategy.active_orders[order["id"]] = oi
-                                            logger.info(f"重建挂单: {oi['desc']}")
-                                        except Exception as e:
-                                            logger.error(f"重建挂单失败: {e}")
-
-                                    # 打印状态
-                                    status = strategy.get_status()
-                                    logger.info(f"网格状态: 趋势={status['trend']} | "
-                                                f"买单={status['buy_orders']} 卖单={status['sell_orders']}")
-                        except Exception as e:
-                            logger.warning(f"趋势检查失败: {e}")
-
-                    # 止损检查
-                    if is_smart and strategy.check_stop_loss(current_price):
-                        notifier.notify_risk(f"触发止损! {sym} 当前价 {current_price}")
-                        logger.warning("止损! 撤所有挂单...")
-                        for oid in list(strategy.active_orders.keys()):
-                            try:
-                                exchange.cancel_order(oid, sym)
-                            except Exception:
-                                pass
-                        strategy.active_orders.clear()
-
-                        # 平掉所有持仓
-                        positions = exchange.fetch_positions([sym])
-                        for pos in positions:
-                            try:
-                                exchange.create_order(
-                                    symbol=sym, order_type="market", side="sell",
-                                    amount=float(pos["contracts"]),
-                                    params={"reduceOnly": True}
-                                )
-                                logger.info(f"止损平仓: {pos['contracts']} {pos['side']}")
-                            except Exception as e:
-                                logger.error(f"止损平仓失败: {e}")
-
-                        logger.warning("止损完成，暂停10分钟")
-                        time.sleep(600)
-                        continue
 
                     # 查询未成交订单
                     try:
@@ -316,7 +248,7 @@ def _run_grid(cfg: dict, is_testnet: bool, exchange_cfg: dict,
                         logger.info(f"订单成交: {filled_info['desc']}")
 
                         # 生成反向订单
-                        new_order = strategy.on_order_filled(filled_info, current_price)
+                        new_order = strategy.on_order_filled(filled_info)
                         if new_order:
                             try:
                                 order = exchange.create_order(
@@ -416,7 +348,7 @@ def run(ctx: click.Context, strategy: Optional[str], config: str) -> None:
     risk_mgr = RiskManager(risk_params)
 
     # 网格策略使用专用运行模式
-    if strategy_name in ("grid", "smart_grid"):
+    if strategy_name == "grid":
         _run_grid(cfg, is_testnet, exchange_cfg, strat_params, risk_params, symbols, leverage, risk_mgr)
         return
 
@@ -573,6 +505,106 @@ def status() -> None:
             click.echo(f"  {dep}: ❌")
 
     click.echo("=" * 40)
+
+
+@cli.command()
+@click.option("--once", is_flag=True, default=False, help="只竞赛一次，不启动实盘交易")
+@click.option("--no-trade", is_flag=True, default=False, help="只竞赛选策略，不实盘交易（持久运行竞赛）")
+@click.option("--config", "-c", default="config.yaml", help="配置文件路径")
+def auto_optimize(once: bool, no_trade: bool, config: str) -> None:
+    """策略自动竞赛 + 选优 + 实盘交易
+
+    默认模式：竞赛选策略 → 实盘交易 → 定时重新竞赛 → 切换策略 → 继续交易
+    --once: 只跑一次竞赛，不交易
+    --no-trade: 持续竞赛选策略，但不交易
+    """
+    setup_logger()
+    cfg = load_config(config)
+
+    from optimizer.scheduler import StrategyScheduler
+    scheduler = StrategyScheduler(config)
+
+    if once:
+        result = scheduler.run_once()
+        if "error" in result:
+            click.echo(f"失败: {result['error']}")
+            return
+        click.echo(f"最优: {result.get('best_strategy')} ({result.get('best_score')}) | {result.get('best_params')}")
+        if result.get("top5"):
+            for i, t in enumerate(result["top5"], 1):
+                click.echo(f"  {i}. {t['strategy']} {t['score']} - {t['params']}")
+    elif no_trade:
+        # 持续竞赛但不交易
+        import time
+        while True:
+            try:
+                scheduler.run_once()
+            except KeyboardInterrupt:
+                break
+            except Exception as e:
+                logger.error(f"竞赛异常: {e}")
+            click.echo(f"下次竞赛: {scheduler.interval_hours}h 后")
+            try:
+                time.sleep(scheduler.interval_hours * 3600)
+            except KeyboardInterrupt:
+                break
+    else:
+        # 完整模式：竞赛 + 实盘
+        click.echo(f"竞赛+交易模式 | {scheduler.symbol} | 每{scheduler.interval_hours}h重新竞赛")
+        scheduler.run_loop()
+
+
+@cli.command()
+@click.option("--limit", "-n", default=10, help="显示最近N条记录")
+@click.option("--config", "-c", default="config.yaml", help="配置文件路径")
+def optimizer_status(limit: int, config: str) -> None:
+    """查看策略竞赛历史和当前状态"""
+    setup_logger()
+    cfg = load_config(config) if os.path.exists(config) else {}
+
+    from optimizer.db import OptimizerDB
+    db = OptimizerDB(cfg.get("optimizer", {}).get("db_path", "data/optimizer.db"))
+
+    click.echo("\n📊 策略竞赛状态")
+    click.echo("=" * 60)
+
+    # 当前配置
+    if cfg:
+        current = cfg.get("strategy", {})
+        click.echo(f"当前策略: {current.get('name', '未设置')}")
+        click.echo(f"当前参数: {current.get('params', {})}")
+
+    # 状态文件
+    state_path = cfg.get("optimizer", {}).get("state_path", "data/optimizer_state.json")
+    if os.path.exists(state_path):
+        import json
+        with open(state_path, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        if state.get("last_run"):
+            click.echo(f"上次竞赛: {state['last_run']}")
+        if state.get("last_decision"):
+            d = state["last_decision"]
+            click.echo(f"上次决策: {d.get('strategy')} (得分: {d.get('score')})")
+            if d.get("applied"):
+                click.echo(f"  ✅ 已应用到配置")
+            else:
+                click.echo(f"  ❌ 应用失败")
+
+    # 最近决策
+    decisions = db.get_recent_decisions(limit)
+    if decisions:
+        click.echo(f"\n📋 最近 {len(decisions)} 次决策:")
+        click.echo("-" * 60)
+        click.echo(f"{'时间':<20} {'策略':<20} {'得分':>7} {'参数'}")
+        for d in decisions:
+            params = d["selected_params"]
+            if len(params) > 40:
+                params = params[:37] + "..."
+            click.echo(f"{d['decided_at'][:19]:<20} {d['selected_strategy']:<20} "
+                       f"{d['composite_score']:>7.2f} {params}")
+        click.echo("=" * 60)
+    else:
+        click.echo("\n暂无决策记录")
 
 
 if __name__ == "__main__":

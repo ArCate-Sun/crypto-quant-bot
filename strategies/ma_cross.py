@@ -37,12 +37,16 @@ class MACrossStrategy(BaseStrategy):
         result["diff_shift"] = result["diff"].shift(1)
 
         # 金叉：差值从负变正 → 1
-        # 死叉：差值从正变负 → -1
         result["signal"] = 0
         result.loc[(result["diff"] > 0) & (result["diff_shift"] <= 0), "signal"] = 1
-        result.loc[(result["diff"] < 0) & (result["diff_shift"] >= 0), "signal"] = -1
 
-        # 信号持续：金叉后保持1直到死叉，死叉后保持-1直到金叉
+        # 信号持续（买入信号）
+        result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
+
+        # 死叉平仓：只在持仓时
+        result.loc[(result["signal"] == 1) & (result["diff"] < 0) & (result["diff_shift"] >= 0), "signal"] = -1
+
+        # 信号持续（含平仓）
         result["signal"] = result["signal"].replace(0, float("nan")).ffill().fillna(0).astype(int)
 
         return result

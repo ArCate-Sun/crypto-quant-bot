@@ -29,6 +29,7 @@ class BacktestEngine:
         self.commission_rate = commission_rate
         self.leverage = leverage
         self.risk_manager = RiskManager(risk_params)
+        self._verbose = True
 
     def run(self, strategy: BaseStrategy, df: pd.DataFrame,
             symbol: str = "BTCUSDT") -> Dict[str, Any]:
@@ -178,7 +179,8 @@ class BacktestEngine:
             "trades": trades,
         }
 
-        self._print_result(result)
+        if self._verbose:
+            self._print_result(result)
         return result
 
     def compare(self, strategies: List[BaseStrategy], df: pd.DataFrame,
